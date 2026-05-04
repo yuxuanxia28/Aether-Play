@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>AetherPlay</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #0a0a0f;
+    overflow: hidden;
+    font-family: 'Press Start 2P', monospace;
+  }
+
+  /* ── Splash ── */
+  #splash {
+    position: fixed; inset: 0; z-index: 100;
+    background: #0a0a0f;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 32px;
+    cursor: pointer;
+  }
+  #splash h1 {
+    font-size: clamp(18px, 5vw, 42px);
+    color: #00ff41;
+    text-shadow: 0 0 20px #00ff41, 0 0 40px #00ff41;
+    letter-spacing: 4px;
+  }
+  #splash .tap-prompt {
+    font-size: clamp(8px, 2vw, 14px);
+    color: #00ff41;
+    animation: blink 1s step-end infinite;
+  }
+  #splash .subtitle {
+    font-size: clamp(6px, 1.5vw, 10px);
+    color: #336633;
+    letter-spacing: 2px;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+  /* ── Safari Warning ── */
+  #safari-warning {
+    position: fixed; inset: 0; z-index: 200;
+    background: rgba(0,0,0,0.85);
+    display: none; align-items: center; justify-content: center;
+  }
+  .pixel-dialog {
+    background: #0a0a0f;
+    border: 3px solid #00ff41;
+    padding: 32px;
+    max-width: 360px;
+    text-align: center;
+  }
+  .pixel-dialog p {
+    font-size: 9px; color: #ffffff;
+    line-height: 1.8; margin-bottom: 24px;
+  }
+  .pixel-btn {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 9px;
+    background: #00ff41; color: #0a0a0f;
+    border: none; padding: 10px 24px;
+    cursor: pointer;
+  }
+  .pixel-btn:hover { background: #00cc33; }
+
+  /* ── Main Layout ── */
+  #app {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column;
+  }
+
+  /* Background layers */
+  #bg-canvas {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    z-index: 0;
+  }
+  #p5-canvas-container {
+    position: absolute; inset: 0;
+    z-index: 5;
+    pointer-events: none;
+  }
+  #p5-canvas-container canvas {
+    position: absolute; top: 0; left: 0;
+  }
+
+  /* ── Top Bar ── */
+  #top-bar {
+    position: relative; z-index: 10;
+    height: 72px;
+    background: #000;
+    border-bottom: 3px solid #00ff41;
+    flex-shrink: 0;
+    display: flex; align-items: center;
+  }
+  #eq-canvas {
+    width: 100%; height: 100%;
+    display: block;
+  }
+  #gesture-label {
+    position: absolute;
+    top: 50%; left: 10px;
+    transform: translateY(-50%);
+    font-size: 7px; color: #fff;
+    z-index: 11;
+    pointer-events: none;
+    text-shadow: 1px 1px 0 #000;
+  }
+
+  /* ── Bottom Bar ── */
+  #bottom-bar {
+    position: relative; z-index: 10;
+    height: 72px;
+    background: #000;
+    border-top: 3px solid #00ff41;
+    flex-shrink: 0;
+    display: flex; align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+  }
+  #flip-btn {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 8px;
+    background: transparent;
+    color: #00ff41;
+    border: 2px solid #00ff41;
+    padding: 8px 12px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  #flip-btn:hover { background: #00ff41; color: #000; }
+
+  #animal-slots {
+    display: flex; gap: 8px;
+  }
+  .animal-slot {
+    width: 40px; height: 40px;
+    border: 2px solid #336633;
+    background: #001100;
+  }
+  .animal-slot.active {
+    border-color: #00ff41;
+    background: #002200;
+    box-shadow: 0 0 8px #00ff41;
+  }
+
+  /* Hidden video for mediapipe */
+  #webcam-video {
+    position: absolute;
+    width: 1px; height: 1px;
+    opacity: 0; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<!-- Splash Screen -->
+<div id="splash">
+  <div class="subtitle">GESTURE · SOUND · AR</div>
+  <h1>AETHERPLAY</h1>
+  <div class="tap-prompt">▶ TAP TO BEGIN ◀</div>
+</div>
+
+<!-- Safari Warning -->
+<div id="safari-warning">
+  <div class="pixel-dialog">
+    <p>For best experience use Chrome.<br><br>Recording may not work in Safari.</p>
+    <button class="pixel-btn" id="safari-ok">OK</button>
+  </div>
+</div>
+
+<!-- Main App -->
+<div id="app">
+  <!-- Top EQ Bar -->
+  <div id="top-bar">
+    <canvas id="eq-canvas"></canvas>
+    <div id="gesture-label">IDLE</div>
+  </div>
+
+  <!-- AR Background Canvas -->
+  <canvas id="bg-canvas"></canvas>
+
+  <!-- p5.js renders here -->
+  <div id="p5-canvas-container"></div>
+
+  <!-- Bottom Bar -->
+  <div id="bottom-bar">
+    <button id="flip-btn">⟳ FLIP</button>
+    <div id="animal-slots">
+      <div class="animal-slot active"></div>
+      <div class="animal-slot"></div>
+      <div class="animal-slot"></div>
+      <div class="animal-slot"></div>
+      <div class="animal-slot"></div>
+      <div class="animal-slot"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Hidden webcam video -->
+<video id="webcam-video" playsinline autoplay muted></video>
+
+<!-- CDN Scripts in correct order -->
+<!-- 1. MediaPipe Hands -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+<!-- 2. Tone.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+<!-- 3. p5.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.3/p5.min.js"></script>
+
+<script>
+// ═══════════════════════════════════════════════
+//  GLOBAL STATE
+// ═══════════════════════════════════════════════
+var currentGesture = 'idle';
+var toneStarted = false;
+var facingMode = 'user';
+var gestureDebounceTimer = null;
+var lastGestureTime = 0;
+var DEBOUNCE_MS = 500;
+
+// ═══════════════════════════════════════════════
+//  SAFARI DETECTION
+// ═══════════════════════════════════════════════
+(function() {
+  var isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+  if (isSafari) {
+    var warn = document.getElementById('safari-warning');
+    warn.style.display = 'flex';
+    document.getElementById('safari-ok').onclick = function() {
+      warn.style.display = 'none';
+    };
+  }
+})();
+
+// ═══════════════════════════════════════════════
+//  SPLASH → START
+// ═══════════════════════════════════════════════
+document.getElementById('splash').addEventListener('click', function() {
+  Tone.start().then(function() {
+    toneStarted = true;
+    document.getElementById('splash').style.display = 'none';
+    initApp();
+  });
+});
+
+// ═══════════════════════════════════════════════
+//  TONE.JS AUDIO
+// ═══════════════════════════════════════════════
+var synth, reverb, vol, analyser;
+
+function initAudio() {
+  analyser = new Tone.Analyser('fft', 64);
+  reverb = new Tone.Reverb({ decay: 1.5, wet: 0.4 });
+  vol = new Tone.Volume(-6);
+  synth = new Tone.AMSynth({
+    harmonicity: 2,
+    detune: 0,
+    oscillator: { type: 'triangle' },
+    envelope: { attack: 0.05, decay: 0.2, sustain: 0.3, release: 0.8 },
+    modulation: { type: 'square' },
+    modulationEnvelope: { attack: 0.1, decay: 0.2, sustain: 0.3, release: 0.8 }
+  });
+  synth.connect(reverb);
+  reverb.connect(vol);
+  vol.connect(analyser);
+  analyser.connect(Tone.Destination);
+}
+
+var lastSoundTime = 0;
+function triggerSound() {
+  if (!toneStarted || !synth) return;
+  var now = Date.now();
+  if (now - lastSoundTime < 600) return;
+  lastSoundTime = now;
+  synth.triggerAttackRelease('C4', '8n');
+}
+
+// ═══════════════════════════════════════════════
+//  WEBCAM & BACKGROUND CANVAS
+// ═══════════════════════════════════════════════
+var videoEl = document.getElementById('webcam-video');
+var bgCanvas = document.getElementById('bg-canvas');
+var bgCtx = bgCanvas.getContext('2d');
+var currentStream = null;
+
+function resizeBgCanvas() {
+  var topH = document.getElementById('top-bar').offsetHeight;
+  var botH = document.getElementById('bottom-bar').offsetHeight;
+  bgCanvas.width = window.innerWidth;
+  bgCanvas.height = window.innerHeight - topH - botH;
+  bgCanvas.style.top = topH + 'px';
+  bgCanvas.style.left = '0';
+  bgCanvas.style.position = 'absolute';
+  bgCanvas.style.zIndex = '0';
+}
+
+function startWebcam(facing) {
+  if (currentStream) {
+    currentStream.getTracks().forEach(function(t) { t.stop(); });
+  }
+  navigator.mediaDevices.getUserMedia({
+    video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+    audio: false
+  }).then(function(stream) {
+    currentStream = stream;
+    videoEl.srcObject = stream;
+    videoEl.play();
+    videoEl.onloadedmetadata = function() {
+      initMediaPipe();
+    };
+  }).catch(function(err) {
+    console.error('Webcam error:', err);
+  });
+}
+
+function drawBackground() {
+  if (videoEl.readyState >= 2) {
+    var cw = bgCanvas.width, ch = bgCanvas.height;
+    var vw = videoEl.videoWidth || 640, vh = videoEl.videoHeight || 480;
+    var scale = Math.max(cw / vw, ch / vh);
+    var dw = vw * scale, dh = vh * scale;
+    var dx = (cw - dw) / 2, dy = (ch - dh) / 2;
+
+    bgCtx.save();
+    if (facingMode === 'user') {
+      // Mirror front camera
+      bgCtx.translate(cw, 0);
+      bgCtx.scale(-1, 1);
+      dx = cw - dx - dw;
+    }
+    bgCtx.drawImage(videoEl, dx, dy, dw, dh);
+    bgCtx.restore();
+  }
+  requestAnimationFrame(drawBackground);
+}
+
+// ═══════════════════════════════════════════════
+//  EQ WAVEFORM (top bar)
+// ═══════════════════════════════════════════════
+var eqCanvas = document.getElementById('eq-canvas');
+var eqCtx = eqCanvas.getContext('2d');
+
+function drawEQ() {
+  var w = eqCanvas.offsetWidth, h = eqCanvas.offsetHeight;
+  eqCanvas.width = w; eqCanvas.height = h;
+  var cols = 32;
+  var blockSize = 7;
+  var gap = 2;
+  var colW = w / cols;
+
+  eqCtx.fillStyle = '#000';
+  eqCtx.fillRect(0, 0, w, h);
+
+  var values = analyser ? analyser.getValue() : new Float32Array(64).fill(-100);
+  var maxBlocks = Math.floor(h / (blockSize + gap));
+
+  for (var i = 0; i < cols; i++) {
+    var binIdx = Math.floor(i * 2);
+    var raw = values[binIdx] !== undefined ? values[binIdx] : -100;
+    // Normalize from ~-100..0 dB to 0..1
+    var normalized = Math.max(0, Math.min(1, (raw + 100) / 100));
+    var activeBlocks = Math.round(normalized * maxBlocks);
+    var x = i * colW + gap / 2;
+
+    for (var b = 0; b < maxBlocks; b++) {
+      var y = h - (b + 1) * (blockSize + gap);
+      eqCtx.fillStyle = b < activeBlocks ? '#00ff41' : '#003b00';
+      eqCtx.fillRect(x, y, colW - gap, blockSize);
+    }
+  }
+  requestAnimationFrame(drawEQ);
+}
+
+// ═══════════════════════════════════════════════
+//  MEDIAPIPE HANDS
+// ═══════════════════════════════════════════════
+var handsInstance = null;
+
+function initMediaPipe() {
+  if (handsInstance) return;
+  handsInstance = new Hands({
+    locateFile: function(file) {
+      return 'https://cdn.jsdelivr.net/npm/@mediapipe/hands/' + file;
+    }
+  });
+  handsInstance.setOptions({
+    maxNumHands: 2,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.75,
+    minTrackingConfidence: 0.75
+  });
+  handsInstance.onResults(onHandResults);
+
+  // Use Camera utility to feed frames
+  var mpCamera = new Camera(videoEl, {
+    onFrame: async function() {
+      if (handsInstance) await handsInstance.send({ image: videoEl });
+    },
+    width: 640, height: 480
+  });
+  mpCamera.start();
+}
+
+function isOpenPalm(landmarks) {
+  // fingertip indices: 4(thumb), 8, 12, 16, 20
+  // mcp indices: 2(thumb base), 5, 9, 13, 17
+  var tips = [4, 8, 12, 16, 20];
+  var mcps = [2, 5, 9, 13, 17];
+  for (var i = 1; i < 5; i++) { // skip thumb (i=0) for more reliable detection
+    if (landmarks[tips[i]].y >= landmarks[mcps[i]].y) return false;
+  }
+  return true;
+}
+
+function onHandResults(results) {
+  var detected = false;
+  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+    for (var h = 0; h < results.multiHandLandmarks.length; h++) {
+      if (isOpenPalm(results.multiHandLandmarks[h])) {
+        detected = true;
+        break;
+      }
+    }
+  }
+
+  var now = Date.now();
+  if (detected) {
+    if (currentGesture !== 'open_palm' && now - lastGestureTime > DEBOUNCE_MS) {
+      currentGesture = 'open_palm';
+      lastGestureTime = now;
+      document.getElementById('gesture-label').textContent = 'OPEN PALM';
+      triggerSound();
+    }
+  } else {
+    if (currentGesture !== 'idle') {
+      currentGesture = 'idle';
+      document.getElementById('gesture-label').textContent = 'IDLE';
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════
+//  CAMERA FLIP
+// ═══════════════════════════════════════════════
+document.getElementById('flip-btn').addEventListener('click', function() {
+  facingMode = (facingMode === 'user') ? 'environment' : 'user';
+  handsInstance = null; // reinit after new stream
+  startWebcam(facingMode);
+});
+
+// ═══════════════════════════════════════════════
+//  P5.JS — INSTANCE MODE (cat + EQ overlay)
+// ═══════════════════════════════════════════════
+var sketch = function(p) {
+  var jumpOffset = 0;
+  var jumpVel = 0;
+  var isJumping = false;
+  var lastGestureHandled = '';
+
+  p.setup = function() {
+    var topH = document.getElementById('top-bar').offsetHeight;
+    var botH = document.getElementById('bottom-bar').offsetHeight;
+    var cnv = p.createCanvas(window.innerWidth, window.innerHeight - topH - botH);
+    cnv.parent('p5-canvas-container');
+    cnv.style('position', 'absolute');
+    cnv.style('top', topH + 'px');
+    cnv.style('left', '0');
+    p.noStroke();
+  };
+
+  p.windowResized = function() {
+    var topH = document.getElementById('top-bar').offsetHeight;
+    var botH = document.getElementById('bottom-bar').offsetHeight;
+    p.resizeCanvas(window.innerWidth, window.innerHeight - topH - botH);
+    resizeBgCanvas();
+  };
+
+  p.draw = function() {
+    p.clear();
+
+    var cx = p.width / 2;
+    var ch = p.height;
+    var catScale = Math.min(ch * 0.58, p.width * 0.55);
+    var unit = catScale / 300; // base unit
+
+    // Gesture → animation
+    if (currentGesture === 'open_palm' && lastGestureHandled !== 'open_palm') {
+      lastGestureHandled = 'open_palm';
+      if (!isJumping) {
+        isJumping = true;
+        jumpVel = -5.5;
+      }
+    }
+    if (currentGesture === 'idle') {
+      lastGestureHandled = 'idle';
+    }
+
+    // Physics
+    if (isJumping) {
+      jumpOffset += jumpVel;
+      jumpVel += 0.38;
+      if (jumpOffset >= 0) {
+        jumpOffset = 0;
+        jumpVel = 0;
+        isJumping = false;
+      }
+    }
+
+    var bobY = Math.sin(p.frameCount * 0.03) * 8 * unit * 12;
+    var baseY = ch * 0.55 + bobY + jumpOffset * unit * 15;
+
+    drawCat(p, cx, baseY, unit);
+  };
+
+  function drawCat(p, cx, cy, u) {
+    var bodyW = 140 * u, bodyH = 155 * u;
+
+    // === TAIL ===
+    p.noFill(); p.strokeWeight(14 * u);
+    p.stroke(26, 26, 26);
+    p.beginShape();
+    p.curveVertex(cx + 55 * u, cy + 50 * u);
+    p.curveVertex(cx + 85 * u, cy + 90 * u);
+    p.curveVertex(cx + 110 * u, cy + 40 * u);
+    p.curveVertex(cx + 90 * u, cy - 20 * u);
+    p.curveVertex(cx + 60 * u, cy - 40 * u);
+    p.endShape();
+    p.noStroke();
+
+    // === BODY (layered ellipses for texture) ===
+    p.fill(22, 22, 22);
+    p.ellipse(cx, cy, bodyW, bodyH);
+    // texture overlaps
+    for (var i = 0; i < 8; i++) {
+      p.fill(15, 15, 15, 40);
+      p.ellipse(
+        cx + p.random(-20, 20) * u,
+        cy + p.random(-30, 30) * u,
+        bodyW * p.random(0.4, 0.9),
+        bodyH * p.random(0.4, 0.9)
+      );
+    }
+    // chest highlight
+    p.fill(30, 30, 30, 80);
+    p.ellipse(cx, cy + 30 * u, bodyW * 0.5, bodyH * 0.55);
+
+    // === EARS ===
+    // Left ear
+    p.fill(22, 22, 22);
+    p.triangle(
+      cx - 55 * u, cy - bodyH * 0.42,
+      cx - 90 * u, cy - bodyH * 0.72,
+      cx - 15 * u, cy - bodyH * 0.52
+    );
+    // Right ear
+    p.triangle(
+      cx + 55 * u, cy - bodyH * 0.42,
+      cx + 90 * u, cy - bodyH * 0.72,
+      cx + 15 * u, cy - bodyH * 0.52
+    );
+    // Inner ear pink
+    p.fill(255, 158, 181);
+    p.triangle(
+      cx - 55 * u, cy - bodyH * 0.44,
+      cx - 82 * u, cy - bodyH * 0.66,
+      cx - 20 * u, cy - bodyH * 0.50
+    );
+    p.triangle(
+      cx + 55 * u, cy - bodyH * 0.44,
+      cx + 82 * u, cy - bodyH * 0.66,
+      cx + 20 * u, cy - bodyH * 0.50
+    );
+
+    // === HEAD ===
+    p.fill(22, 22, 22);
+    p.ellipse(cx, cy - bodyH * 0.28, 130 * u, 115 * u);
+
+    // === EYES ===
+    var eyeY = cy - bodyH * 0.28 - 5 * u;
+    var eyeR = 22 * u;
+    // Left eye
+    p.fill(245, 197, 24);
+    p.ellipse(cx - 28 * u, eyeY, eyeR * 2, eyeR * 2);
+    p.fill(0);
+    p.ellipse(cx - 28 * u, eyeY, eyeR * 1.1, eyeR * 1.1);
+    p.fill(255);
+    p.ellipse(cx - 23 * u, eyeY - 6 * u, 6 * u, 6 * u);
+    // Right eye
+    p.fill(245, 197, 24);
+    p.ellipse(cx + 28 * u, eyeY, eyeR * 2, eyeR * 2);
+    p.fill(0);
+    p.ellipse(cx + 28 * u, eyeY, eyeR * 1.1, eyeR * 1.1);
+    p.fill(255);
+    p.ellipse(cx + 33 * u, eyeY - 6 * u, 6 * u, 6 * u);
+
+    // === NOSE ===
+    p.fill(60, 40, 50);
+    p.triangle(
+      cx, eyeY + 14 * u,
+      cx - 6 * u, eyeY + 20 * u,
+      cx + 6 * u, eyeY + 20 * u
+    );
+
+    // === WHISKERS ===
+    p.stroke(255, 255, 255, 100);
+    p.strokeWeight(1.2 * u);
+    // Left whiskers
+    p.line(cx - 20 * u, eyeY + 18 * u, cx - 80 * u, eyeY + 10 * u);
+    p.line(cx - 20 * u, eyeY + 21 * u, cx - 82 * u, eyeY + 22 * u);
+    p.line(cx - 20 * u, eyeY + 24 * u, cx - 78 * u, eyeY + 34 * u);
+    // Right whiskers
+    p.line(cx + 20 * u, eyeY + 18 * u, cx + 80 * u, eyeY + 10 * u);
+    p.line(cx + 20 * u, eyeY + 21 * u, cx + 82 * u, eyeY + 22 * u);
+    p.line(cx + 20 * u, eyeY + 24 * u, cx + 78 * u, eyeY + 34 * u);
+    p.noStroke();
+
+    // === PAWS ===
+    p.fill(22, 22, 22);
+    p.rect(cx - 40 * u, cy + bodyH * 0.46, 38 * u, 18 * u, 8 * u);
+    p.rect(cx + 5 * u,  cy + bodyH * 0.46, 38 * u, 18 * u, 8 * u);
+
+    // === CHEST LINES ===
+    p.stroke(50, 50, 55, 120);
+    p.strokeWeight(1.5 * u);
+    p.noFill();
+    p.beginShape();
+    p.curveVertex(cx - 12 * u, cy + 5 * u);
+    p.curveVertex(cx - 8 * u,  cy + 35 * u);
+    p.curveVertex(cx,          cy + 55 * u);
+    p.endShape();
+    p.beginShape();
+    p.curveVertex(cx + 12 * u, cy + 5 * u);
+    p.curveVertex(cx + 8 * u,  cy + 35 * u);
+    p.curveVertex(cx,          cy + 55 * u);
+    p.endShape();
+    p.noStroke();
+  }
+};
+
+// ═══════════════════════════════════════════════
+//  INIT APP (called after splash tap)
+// ═══════════════════════════════════════════════
+function initApp() {
+  initAudio();
+  resizeBgCanvas();
+  startWebcam(facingMode);
+  drawBackground();
+  drawEQ();
+  new p5(sketch);
+}
+
+window.addEventListener('resize', function() {
+  resizeBgCanvas();
+});
+</script>
+</body>
+</html>
